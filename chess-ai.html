@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>체스 AI</title>
+<meta name="claude:search" content="컴퓨터와 두는 체스 게임. 흰 말로 두면 AI가 검은 말로 응수한다. 난이도 선택, 한 수 무르기, 새 게임이 있는 체스판.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f2efe9;--ink:#222;--btn:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#191a1c;--ink:#eee;--btn:#2b2d31;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#191a1c;--ink:#eee;--btn:#2b2d31;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif;text-align:center}
+main{max-width:440px;margin:auto;padding:12px}
+#board{display:grid;grid-template-columns:repeat(8,1fr);touch-action:manipulation}
+#board button{aspect-ratio:1;border:0;padding:0;font-size:min(9.5vw,40px);line-height:1;background:#ead9b5}
+#board button.d{background:#a97e59}
+#board button.w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}
+#board button.b{color:#111}
+#board button.sel{background:#6ea8fe}
+#board button.to{box-shadow:inset 0 0 0 4px #2f9e44}
+#board button.last{background:#e8d44d}
+.ctl button,select{font:inherit;padding:10px 14px;margin:8px 3px;border-radius:8px;border:1px solid #888;background:var(--btn);color:var(--ink)}
+</style></head><body><main>
+<h1>체스 AI</h1>
+<p id="msg" role="status">불러오는 중…</p>
+<div id="board"></div>
+<p id="grade" style="font-weight:700;font-size:1.2rem" role="status"></p>
+<p id="eng">Stockfish 불러오는 중…</p>
+<div class="ctl">
+<select id="level" aria-label="난이도"><option value="1">쉬움</option><option value="2">보통</option><option value="3">어려움</option><option value="gm" selected>그랜드마스터</option></select>
+<button id="undo">무르기</button><button id="new">새 게임</button>
+</div></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const ICON={p:"♟\uFE0E",n:"♞",b:"♝",r:"♜",q:"♛",k:"♚"}, VAL={p:100,n:320,b:330,r:500,q:900,k:0};
+const game=new Chess();
+let sel=null,busy=false,last=[],timer;
+function draw(){
+  const moves=sel?game.moves({square:sel,verbose:true}):[];
+  $("board").replaceChildren(...game.board().flatMap((row,r)=>row.map((p,f)=>{
+    const sq="abcdefgh"[f]+(8-r),b=document.createElement("button");
+    b.className=[(r+f)%2?"d":"",p?p.color:"",last.includes(sq)?"last":"",sq===sel?"sel":"",moves.some(m=>m.to===sq)?"to":""].join(" ");
+    b.textContent=p?ICON[p.type]:"";
+    b.setAttribute("aria-label",sq+(p?" "+p.color+p.type:""));
+    b.onclick=()=>tap(sq,p);return b})));
+  $("msg").textContent=game.in_checkmate()?(game.turn()==="w"?"체크메이트! AI 승리":"체크메이트! 내가 이겼어요")
+    :game.game_over()?"무승부":busy?"AI가 생각 중…":game.in_check()?"체크! 내 차례":"내 차례 (흰색)";
+}
+function tap(sq,p){
+  if(busy||game.game_over())return;
+  const before=game.fen(),m=sel&&game.move({from:sel,to:sq,promotion:"q"});
+  if(m){mine={fen:before,m};pre=null;$("grade").textContent="";sel=null;last=[m.from,m.to];busy=true;draw();timer=setTimeout(ai,80);return}
+  sel=p&&p.color==="w"?sq:null;draw();
+}
+function score(){ // 흑(AI)에게 좋을수록 큰 값
+  let s=0;
+  game.board().forEach((row,r)=>row.forEach((p,f)=>{
+    if(!p)return;
+    let v=VAL[p.type];
+    if(p.type!=="k"&&p.type!=="r"&&p.type!=="q")v+=(7-Math.abs(3.5-r)-Math.abs(3.5-f))*(p.type==="p"?4:8);
+    if(p.type==="p")v+=(p.color==="b"?r-1:6-r)*5;
+    s+=p.color==="b"?v:-v}));
+  return s;
+}
+const ordered=()=>game.moves().sort((a,b)=>b.includes("x")-a.includes("x"));
+function search(d,a,b){ // negamax + 알파베타
+  if(d===0){
+    if(game.in_checkmate())return -100000;
+    return game.turn()==="b"?score():-score();
+  }
+  const list=ordered();
+  if(!list.length)return game.in_check()?-100000-d:0;
+  for(const m of list){
+    game.move(m);
+    const v=game.in_draw()?0:-search(d-1,-b,-a);
+    game.undo();
+    if(v>=b)return b;
+    if(v>a)a=v;
+  }
+  return a;
+}
+let sf=null,ready=false,waiting=false,skip=0,guard;
+const say=t=>$("eng").textContent=t;
+function fail(){
+  clearTimeout(guard);waiting=false;if(sf)sf.terminate();sf=null;ready=false;
+  say("Stockfish를 못 불러왔어요. 지금은 간이 AI라 그랜드마스터 수준이 아니에요.");
+  if(busy)local(3);
+}
+let mine=null,pre=null,sc=0;
+function grade(){
+  const m=mine.m,loss=pre.score+sc,best=pre.best.startsWith(m.from+m.to);
+  const sac=m.piece!=="p"&&VAL[m.piece]-(m.captured?VAL[m.captured]:0)>=200&&game.moves({verbose:true}).some(r=>r.to===m.to);
+  const g=best&&sac&&-sc>-50&&pre.score<500?"!! 탁월한 수":best?"★ 최고의 수":loss<=50?"좋은 수":loss<=120?"?! 아쉬운 수":loss<=250?"? 실수":"?? 블런더";
+  $("grade").textContent=`내 수 ${m.san}: ${g}`+(best?"":` (추천 ${pre.best.slice(0,2)}→${pre.best.slice(2,4)})`);
+}
+function go(){
+  const first=mine&&!pre;sc=0;
+  sf.postMessage("position fen "+(first?mine.fen:game.fen()));sf.postMessage("go movetime "+(first?1500:3000));
+  clearTimeout(guard);guard=setTimeout(fail,15000);
+}
+function ai(){
+  const level=$("level").value;
+  if(level!=="gm"||!sf||game.game_over())return local(+level||3);
+  waiting=true;
+  if(ready)go();else guard=setTimeout(fail,20000);
+}
+try{
+  const src='importScripts("https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js")';
+  sf=new Worker(URL.createObjectURL(new Blob([src],{type:"text/javascript"})));
+  sf.onerror=fail;
+  sf.onmessage=e=>{
+    const t=String(e.data);
+    if(t==="readyok"){ready=true;say("Stockfish 준비 완료");if(waiting)go()}
+    const k=t.match(/score (cp|mate) (-?\d+)/);
+    if(k)sc=k[1]==="cp"?+k[2]:(+k[2]>0?10000:-10000);
+    if(!t.startsWith("bestmove"))return;
+    if(skip){skip--;return}
+    if(!waiting)return;
+    clearTimeout(guard);
+    const u=t.split(" ")[1];
+    if(mine&&!pre){pre={best:u,score:sc};go();return}
+    if(mine)grade();
+    mine=pre=null;waiting=false;
+    const m=game.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]||"q"});
+    if(m)last=[m.from,m.to];
+    busy=false;draw();
+  };
+  sf.postMessage("uci");sf.postMessage("isready");
+}catch(e){fail()}
+function stopAI(){
+  clearTimeout(timer);mine=pre=null;$("grade").textContent="";
+  if(waiting){clearTimeout(guard);if(ready){sf.postMessage("stop");skip++}waiting=false}
+}
+function local(depth){
+  if(!game.game_over()){
+    let best,top=-Infinity;
+    for(const m of ordered().sort(()=>0)){
+      game.move(m);
+      const v=(game.in_draw()?0:-search(depth-1,-Infinity,-top))+Math.random();
+      game.undo();
+      if(v>top){top=v;best=m}
+    }
+    const m=game.move(best);last=[m.from,m.to];
+  }
+  busy=false;draw();
+}
+$("undo").onclick=()=>{
+  stopAI();
+  if(game.turn()==="w")game.undo();
+  game.undo();busy=false;sel=null;last=[];draw();
+};
+$("new").onclick=()=>{stopAI();game.reset();busy=false;sel=null;last=[];draw()};
+draw();
+</script></body></html>
