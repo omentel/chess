@@ -15,6 +15,7 @@ main{max-width:440px;margin:auto;padding:12px}
 #board button.d{background:var(--d,#a97e59)}
 #board button.w{color:#fff;-webkit-text-stroke:1.5px #000}
 #board button.b{color:#111}
+#board img{display:block;width:100%;height:100%;pointer-events:none}
 #board button.sel{background:#6ea8fe}
 #board button.to{box-shadow:inset 0 0 0 4px #2f9e44}
 #board button.last{background:#e8d44d}
@@ -42,7 +43,11 @@ function draw(){
   const cells=game.board().flatMap((row,r)=>row.map((p,f)=>{
     const sq="abcdefgh"[f]+(8-r),b=document.createElement("button");
     b.className=[(r+f)%2?"d":"",p?p.color:"",last.includes(sq)?"last":"",sq===sel?"sel":"",moves.some(m=>m.to===sq)?"to":""].join(" ");
-    b.textContent=p?ICON[p.type].replace("\uFE0E","")+"\uFE0E":"";
+    if(p){
+      const i=new Image(),w=p.color==="w";i.alt="";
+      i.src="data:image/svg+xml,"+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90"><text x="45" y="72" font-size="76" text-anchor="middle" fill="${w?"#fff":"#111"}" stroke="${w?"#000":"#fff"}" stroke-width="4" paint-order="stroke">${ICON[p.type].replace("\uFE0E","")}\uFE0E</text></svg>`);
+      b.append(i);
+    }
     b.setAttribute("aria-label",sq+(p?" "+p.color+p.type:""));
     b.onclick=()=>tap(sq,p);return b}));
   if(me==="b")cells.reverse();
