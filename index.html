@@ -30,6 +30,7 @@ main{max-width:440px;margin:auto;padding:12px}
 <select id="level" aria-label="난이도"><option value="1">쉬움</option><option value="2">보통</option><option value="3">어려움</option><option value="gm" selected>그랜드마스터</option></select>
 <select id="side" aria-label="내 색"><option value="w">백으로 두기</option><option value="b">흑으로 두기</option></select>
 <select id="theme" aria-label="판 색"><option value="#ead9b5 #a97e59">갈색 판</option><option value="#eeeed2 #769656">초록 판</option><option value="#dee3e6 #6d93b0">파랑 판</option><option value="#f3d9e4 #b4698a">분홍 판</option></select>
+<button id="flip">판 돌리기</button>
 <button id="undo">무르기</button><button id="new">새 게임</button>
 </div></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
@@ -37,7 +38,7 @@ main{max-width:440px;margin:auto;padding:12px}
 const $=id=>document.getElementById(id);
 const ICON={p:"♟\uFE0E",n:"♞",b:"♝",r:"♜",q:"♛",k:"♚"}, VAL={p:100,n:320,b:330,r:500,q:900,k:0};
 const game=new Chess();
-let sel=null,busy=false,last=[],timer,me="w";
+let sel=null,busy=false,last=[],timer,me="w",flipped=false;
 function draw(){
   const moves=sel?game.moves({square:sel,verbose:true}):[];
   const cells=game.board().flatMap((row,r)=>row.map((p,f)=>{
@@ -50,7 +51,7 @@ function draw(){
     }
     b.setAttribute("aria-label",sq+(p?" "+p.color+p.type:""));
     b.onclick=()=>tap(sq,p);return b}));
-  if(me==="b")cells.reverse();
+  if((me==="b")!==flipped)cells.reverse();
   $("board").replaceChildren(...cells);
   $("msg").textContent=game.in_checkmate()?(game.turn()===me?"체크메이트! AI 승리":"체크메이트! 내가 이겼어요")
     :game.game_over()?"무승부":busy?"AI가 생각 중…":game.in_check()?"체크! 내 차례":`내 차례 (${me==="w"?"백":"흑"})`;
@@ -165,6 +166,7 @@ function turnAI(){
 }
 function restart(){stopAI();game.reset();me=$("side").value;busy=false;sel=null;last=[];turnAI()}
 $("side").onchange=restart;
+$("flip").onclick=()=>{flipped=!flipped;draw()};
 $("theme").onchange=e=>{const [l,d]=e.target.value.split(" ");$("board").style.setProperty("--l",l);$("board").style.setProperty("--d",d)};
 $("new").onclick=restart;
 draw();
